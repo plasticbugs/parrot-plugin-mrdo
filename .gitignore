@@ -1,0 +1,24 @@
+build/
+build-*/
+.DS_Store
+__pycache__/
+.claude/settings.local.json
+CLAUDE.local.md
+# never in the repo: the game's files and anything made from them
+*.zip
+*.wav
+*.dump
+*.pix
+*.tr
+*.psg
+*.prot
+[acef]4-0[1-4].bin
+[hk]5-0[56].bin
+[nrsu]8-*.bin
+[fj]10--[14].bin
+[tu]02--[23].bin
+j2-u001.bin
+u001_pal16r6cn.j2
+*.CVP
+# MAME snapshots, should one land here
+snap/

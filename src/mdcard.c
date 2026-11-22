@@ -1,0 +1,123 @@
+// mdcard.c -- see mdcard.h. (Donkey Kong's dkcard.c.)
+#include "mdcard.h"
+
+#include <string.h>
+
+#include "swzip.h"
+
+static uint8_t sec[512];                // (not on the stack: the plugin's is small)
+static uint32_t wrong;                  // files named as one of the set's that aren't it (mdcard_wrong)
+
+// the set's file this is named as (any case; -1: none)
+static int named(const char *s, uint32_t n) {
+    for (int i = 0; i < MD_ROM_FILES; i++) {
+        const char *w = md_rom_files[i].name;
+        uint32_t k = 0;
+        while (k < n && w[k] && (s[k] | 0x20) == (w[k] | 0x20)) k++;
+        if (k == n && !w[k]) return i;
+    }
+    return -1;
+}
+
+uint32_t mdcard_wrong(void) { return wrong; }
+
+static uint32_t le32(const uint8_t *p) { return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
+static uint32_t le16(const uint8_t *p) { return p[0] | (uint32_t)p[1] << 8; }
+
+// n bytes of the open file from pos
+static bool read_at(fs_t *fs, uint32_t pos, uint8_t *dst, uint32_t n, void (*tick)(void)) {
+    while (n) {
+        uint32_t lba = fs_lba(fs, pos / 512), o = pos % 512, k = 512 - o < n ? 512 - o : n;
+        if (!lba || !fs->read(lba, sec)) return false;
+        memcpy(dst, sec + o, k);
+        dst += k;
+        pos += k;
+        n -= k;
+        if (tick) tick();
+    }
+    return true;
+}
+
+// A zip: its end record and directory (the last of the file), then every
+// entry the directory says is a ROM still wanted, unpacked into buf and
+// put in its place if its CRC-32 is right.
+static void take_zip(fs_t *fs, uint32_t size, uint8_t *buf, uint32_t max, void (*tick)(void), uint32_t *found) {
+    uint32_t tail = size < 1024 ? size : 1024, end;
+    if (tail < 22 || tail > max || !read_at(fs, size - tail, buf, tail, tick)) return;
+    for (end = tail - 22;; end--) {
+        if (le32(buf + end) == 0x06054B50) break;
+        if (!end) return;
+    }
+    uint32_t count = le16(buf + end + 10), cd_size = le32(buf + end + 12), cd_at = le32(buf + end + 16);
+    static struct { uint32_t local, csize; uint16_t method; int8_t rom; } want[MD_ROM_FILES];
+    int n = 0;
+    if (cd_size > max || cd_at + cd_size > size || !read_at(fs, cd_at, buf, cd_size, tick)) return;
+    for (uint32_t at = 0, k = 0; k < count && at + 46 <= cd_size && n < MD_ROM_FILES; k++) {
+        const uint8_t *e = buf + at;
+        if (le32(e) != 0x02014B50) break;
+        int rom = mdroms_wanted(le32(e + 24), le32(e + 16), *found);
+        int as = named((const char *)e + 46, le16(e + 28));
+        if (rom < 0 && as >= 0 && at + 46 + le16(e + 28) <= cd_size) wrong |= 1u << as;
+        bool again = false;
+        for (int j = 0; j < n; j++) again |= want[j].rom == rom;
+        if (rom >= 0 && !again && ((le32(e + 20) + 3) & ~3u) + md_rom_files[rom].size <= max) {
+            want[n].local = le32(e + 42);
+            want[n].csize = le32(e + 20);
+            want[n].method = (uint16_t)le16(e + 10);
+            want[n++].rom = (int8_t)rom;
+        }
+        at += 46 + le16(e + 28) + le16(e + 30) + le16(e + 32);
+    }
+    for (int j = 0; j < n; j++) {
+        static uint8_t head[30];
+        const md_rom_file_t *r = &md_rom_files[want[j].rom];
+        if (want[j].local + 30 > size || !read_at(fs, want[j].local, head, 30, tick) || le32(head) != 0x04034B50) continue;
+        uint32_t data = want[j].local + 30 + le16(head + 26) + le16(head + 28);
+        if (data + want[j].csize > size || !read_at(fs, data, buf, want[j].csize, tick)) continue;
+        // unpacked after the packed bytes in buf (a stored one is there already)
+        uint8_t *rom = buf + ((want[j].csize + 3) & ~3u);
+        bool ok = want[j].method == 8 ? swzip_inflate(buf, want[j].csize, rom, r->size)
+                : want[j].method == 0 && want[j].csize == r->size ? (rom = buf, true) : false;
+        if (ok && md_crc32(0, rom, r->size) == r->crc) {
+            mdroms_put(want[j].rom, rom);
+            *found |= 1u << want[j].rom;
+        } else wrong |= 1u << want[j].rom;
+    }
+}
+
+// a file: a ROM by itself (read, known by its CRC-32, put in its place), or a zip of them
+static void take(fs_t *fs, const fs_file_t *f, uint8_t *buf, uint32_t max, void (*tick)(void), uint32_t *found) {
+    uint32_t n = (uint32_t)f->size;
+    if (f->is_dir || f->size > 0x1000000 || fs_open(fs, f) != FS_OK) return;
+    int as = named(f->name, (uint32_t)strlen(f->name));
+    if (mdroms_size_ok(n) && n <= max) {
+        if (!read_at(fs, 0, buf, n, tick)) return;
+        int rom = mdroms_wanted(n, md_crc32(0, buf, n), *found);
+        if (rom >= 0) {
+            mdroms_put(rom, buf);
+            *found |= 1u << rom;
+            return;
+        }
+        if (as >= 0) wrong |= 1u << as;
+        if (n < 22 || le32(buf) != 0x04034B50) return;
+    } else {
+        uint8_t magic[4];
+        if (as >= 0) wrong |= 1u << as;
+        if (n < 22 || !read_at(fs, 0, magic, 4, tick) || le32(magic) != 0x04034B50) return;
+    }
+    take_zip(fs, n, buf, max, tick, found);
+}
+
+// (each file as the listing comes to it: a listing keeps its place through
+// a file's reads, fsro.h; fs_dir_next gives 1 for each entry)
+uint32_t mdcard_load_roms(fs_t *fs, uint8_t *buf, uint32_t max, void (*tick)(void)) {
+    static fs_dir_t dir;                // (too big for the stack)
+    uint32_t found = 0;
+    fs_file_t e;
+    wrong = 0;
+    if (fs_dir_open_path(fs, &dir, MDCARD_HOME) == FS_OK)
+        while (found != MDROMS_ALL && fs_dir_next(fs, &dir, &e) == 1) take(fs, &e, buf, max, tick, &found);
+    if (found != MDROMS_ALL && fs_find(fs, MDCARD_ZIP, &e) == FS_OK) take(fs, &e, buf, max, tick, &found);
+    wrong &= ~found;                    // (a right copy found as well)
+    return found;
+}
