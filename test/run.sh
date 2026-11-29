@@ -95,7 +95,10 @@ card() {
     printf 'Hello from the card.\nThis is the first file.\n' > "$tree/A first file.txt"
     i=1; : > "$tree/NOTES/Long story.txt"
     while [ $i -le 60 ]; do echo "Line $i of a story long enough to scroll, and to wrap around the screen's 30 columns." >> "$tree/NOTES/Long story.txt"; i=$((i + 1)); done
-    hdiutil create -quiet -srcfolder "$tree" -fs "$fsname" -layout "$layout" -size 64m -format UDTO -o "$out/card-$cname"
+    # (tools/mkcard.sh: hdiutil on a Mac; mkfs.fat and mcopy on Linux, FAT16 and FAT32 in an MBR)
+    case $fsname in "MS-DOS FAT16") fs=fat16 ;; "MS-DOS FAT32") fs=fat32 ;; *) fs=exfat ;; esac
+    case $layout in GPT*) lay=gpt ;; *) lay=mbr ;; esac
+    "$kit/tools/mkcard.sh" "$tree" "$out/card-$cname.cdr" $fs $lay
 }
 
 # hdiutil detach, again with -force if the disk is busy (Spotlight, or
