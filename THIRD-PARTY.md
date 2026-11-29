@@ -47,8 +47,9 @@ No code from other emulators or ports is in this repository. In
 particular nothing here comes from pico-galagino or any other GPL project,
 so the plugin as a whole is BSD 3-Clause.
 
-Mr. Do! is a trademark of Universal. The game's ROMs aren't in this
-repository. Each user supplies their own.
+Mr. Do! is a trademark of its owner. This plugin isn't made or approved
+by them. The game's ROMs aren't in this repository. Each user supplies
+their own.
 
 ## The plugin template's license
 
