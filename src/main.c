@@ -27,6 +27,16 @@
 // the arcade's 4-way stick in MAME; either fire button or a pad's face
 // button throws the ball; keypad * or #, or -, is a coin; keypad 1 or + one
 // player, keypad 2 two players.
+//
+// Keypad 3 (or a USB pad's Home) opens the settings page: the board's DIP
+// switches by MAME's names (lib/dips, src/mrdo_dips.h), kept in mrdo.dip
+// next to the set. The game reads them as it runs, so a change takes at
+// once, with no restart. The page is drawn on the messages' canvas, in the
+// picture's scratch room, and the card is mounted there again to save it
+// when the page closes; the next picture is then made new. The file is
+// made by the menu (firmware 1.14, USES dips): the plugin, short of RAM,
+// only writes into it (DIPS_NO_CREATE). Under an older menu a change lasts
+// until the cart is switched off, and the page says so.
 #include <stdio.h>
 #include <string.h>
 
@@ -38,11 +48,13 @@
 #include "cvsd.h"
 #include "cvusb.h"
 #include "gbkernel.h"
+#include "dips/dipscard.h"
 #include "handoff.h"
 #include "mdcard.h"
 #include "mdcv.h"
 #include "mdpad.h"
 #include "mdrun.h"
+#include "mrdo_dips.h"
 #include "vdp.h"
 
 #if defined(PICO_ON_DEVICE) && PICO_ON_DEVICE
@@ -70,8 +82,12 @@ static bool list_pending;               // built, not published yet
 static uint32_t seen_frames;
 static uint8_t *scratch;                // mdcv's room before the game: a message's canvas, the card's reads
 static size_t scratch_n;
+static dips_t dips;                     // the settings page and the board's switches
+static char folder_buf[FS_LNAME];
+static const char *folder = "/";        // the set's folder: mrdo.dip's
 
 #define CANVAS (*(canvas_t *)(void *)scratch)
+#define FS_ROOM ((sizeof(fs_t) + 7) & ~(size_t)7)    // the card's state at the scratch's start, then a sector
 
 // ---- the console ---------------------------------------------------------------------
 static void tasks(void) {
@@ -180,30 +196,104 @@ static void __attribute__((noreturn)) roms_missing(uint32_t found, bool menu) {
 // ---- the game ------------------------------------------------------------------------
 static uint32_t published, frames_at_start, us_max, pics_at_note;
 
-// one list: the controls, the board for the list's time, the list made,
-// then handed over as soon as core 1 takes it
-static void game_list(void) {
-    uint32_t t0 = time_us_32();
-    uint8_t joy, fire, lines;
-    cvf_input(&joy, &fire, &lines);
-    uint32_t dirs = 0, buttons = 0;
+// the controller and a USB pad, read once a list
+typedef struct {
+    uint8_t joy, fire;
+    int key;
+    uint32_t dirs, buttons;
+} controls_t;
+
+// the controls, and the settings page's keys (lib/dips): keypad 3 or a
+// pad's Home opens and closes it, 0 is the factory's settings, the stick
+// or the d-pad picks and changes, fire goes back
+static unsigned controls(controls_t *c) {
+    uint8_t lines;
+    cvf_input(&c->joy, &c->fire, &lines);
+    c->key = cvin_decode_key(lines);
+    c->dirs = c->buttons = 0;
     gamepad_t g;
     if (cvusb_pad(0, &g)) {
-        dirs = cvusb_pad_dirs(&g);
-        buttons = g.buttons;
+        c->dirs = cvusb_pad_dirs(&g);
+        c->buttons = g.buttons;
     }
-    mdpad_frame(&pad, joy, fire, cvin_decode_key(lines), dirs, buttons, &md_in.p1, &md_in.p2);
-    list_len = mdrun_list(&run, list);
-    uint32_t us = time_us_32() - t0;
-    if (us > us_max) us_max = us;
-    // taken at once: the console already has the last one, so the next is
-    // made with none waiting, and draws fewer tiles (mdrun.h)
+    const unsigned d = mdpad_joy_dirs(c->joy) | mdpad_gp_dirs(c->dirs);
+    const bool fire = (c->fire & 3) != 3 || (c->buttons & MDPAD_FIRE_BUTTONS);
+    return dips_keys(d & MDDIR_UP, d & MDDIR_DOWN, d & MDDIR_LEFT, d & MDDIR_RIGHT, fire, c->key, MDKEY_NONE,
+                     c->buttons & GP_HOME);
+}
+
+// a list out: taken at once (the console already has the last one, so the
+// next is made with none waiting, and draws fewer tiles: mdrun.h), or as
+// soon as core 1 takes it
+static void hand_over(void) {
     run.behind = cvf_publish(list, list_len);
     if (!run.behind)
         while (!cvf_publish(list, list_len)) tasks();
     published++;
     tasks();
 }
+
+// one list: the controls, the board for the list's time, the list made,
+// then handed over as soon as core 1 takes it
+static void game_list(const controls_t *c, uint32_t t0) {
+    mdpad_frame(&pad, c->joy, c->fire, c->key, c->dirs, c->buttons, &md_in.p1, &md_in.p2);
+    list_len = mdrun_list(&run, list);
+    uint32_t us = time_us_32() - t0;
+    if (us > us_max) us_max = us;
+    hand_over();
+}
+
+// ---- the settings page (lib/dips's dips_frame()) -----------------------------------------
+// The board stops while it's up (mdrun counts its time in lists, so it
+// carries on where it was); the lists are the page, on the messages'
+// canvas, and the sound chip quiet.
+static void page_text(void *ctx, int col, int row, const char *s, uint8_t colour) {
+    (void)ctx;
+    canvas_text(&CANVAS, col * 8, row * 8, s, colour, 1);
+}
+
+static void page_open(void *ctx) {
+    (void)ctx;                          // (the page's first list draws it all: dips.dirty)
+}
+
+static void page_list(void *ctx) {
+    (void)ctx;
+    if (dips.dirty) {                   // the canvas in the picture's room: the next picture is made new
+        canvas_init(&CANVAS);
+        dips_draw(&dips, page_text, NULL);
+        mdcv_canvas(&enc, &CANVAS.px[0][0]);
+    }
+    uint8_t psg[MDSND_BYTES];
+    mdcv_psg(&enc, psg, mdsnd_quiet(&run.snd, psg));
+    list_len = mdcv_tv_frame(&enc, list);
+    hand_over();
+}
+
+// the page closed. Changed: the switches into the board's ports, which the
+// game reads as it runs (DIPS_LIVE), and mrdo.dip written: the card mounted
+// again in the scratch room (dips_frame() had no card: its state lives
+// there, where the picture's was). Either way the game's whole picture is
+// made new (mdcv_canvas() and mdcv_scratch() leave it so), and the count
+// of lists the console ran again starts again.
+static void page_back(void *ctx, bool changed) {
+    (void)ctx;
+    if (changed) {
+        md_in.dsw1 = dips_port(&dips, 0, md_in.dsw1);
+        md_in.dsw2 = dips_port(&dips, 1, md_in.dsw2);
+        fs_t *fs = (fs_t *)(void *)scratch;
+        dips.saved = false;
+        if (cvsd_card_in() && fs_mount(fs, cvsd_read) == FS_OK) {
+            fs_set_writer(fs, cvsd_write);
+            dips.saved = dips_save(&dips, fs, folder, scratch + FS_ROOM);
+        }
+        if (!dips.saved) cvf_note(GAME ": settings not saved");
+        scratch = mdcv_scratch(&scratch_n);
+    }
+    frames_at_start = cvf_frames();
+    published = 1;                      // (the page's last list, the one the console has next)
+}
+
+static const dips_calls_t page_calls = {page_open, page_list, page_back};
 
 // the menu's bottom line, should RESET come: pictures a second, lists the
 // console ran again for want of a new one (since the start), the slowest
@@ -244,7 +334,7 @@ int main(void) {
     // the card's state and reads in the scratch too (no message is drawn
     // until they are done with: fail() draws over them)
     fs_t *fs = (fs_t *)(void *)scratch;
-    size_t fs_room = (sizeof(fs_t) + 7) & ~(size_t)7;
+    const size_t fs_room = FS_ROOM;
     if (fs_mount(fs, cvsd_read) != FS_OK) fail1("NO FAT OR EXFAT ON THE CARD", GAME ": the card didn't mount");
     cvd_stage(2);
     watchdog_start();
@@ -254,6 +344,14 @@ int main(void) {
                                       (uint32_t)(scratch_n - fs_room), card_tick);
     cvd_stage(3);
     if (found != MDROMS_ALL) roms_missing(found, need_path != NULL);
+    // the switches: MAME's, or mrdo.dip's next to the set (the card's reads
+    // done with, the scratch after the card's state is free for a sector)
+    dips_init(&dips, &mrdo_dips);
+    folder = dips_folder(fs, MDCARD_HOME, folder_buf);
+    if (dips_load(&dips, fs, folder, scratch + fs_room)) {
+        md_in.dsw1 = dips_port(&dips, 0, md_in.dsw1);
+        md_in.dsw2 = dips_port(&dips, 1, md_in.dsw2);
+    }
     mdroms_roms(&roms);
     md_init(&roms);
     md_in.p1 = md_in.p2 = 0xff;
@@ -265,7 +363,10 @@ int main(void) {
     while (list_pending) tasks(), publish();          // the last message's list out first
     frames_at_start = cvf_frames();
     for (;;) {
-        game_list();
+        uint32_t t0 = time_us_32();
+        controls_t c;
+        const unsigned keys = controls(&c);
+        if (dips_frame(&dips, keys, NULL, folder, NULL, &page_calls, NULL)) game_list(&c, t0);
         update_note();
     }
 }

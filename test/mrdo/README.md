@@ -11,6 +11,8 @@ Everything below runs on a Mac, with MAME 0.288 headless. The scripts are in thi
 | `soundcmp.sh` | The sound, below. |
 | `armcount.sh` | What each list costs the cart, below. |
 | `card.sh` | The plugin's `main.c` on the kit's models of the console and the card. The set goes loose in `/MRDO` on FAT32 and exFAT, zipped in `/MRDO`, and as `/MRDO.ZIP`, and each of those starts the game. With one file missing, or one file changed, the screen names it. The loose card's lists, played to the real kernel in MAME, show the same picture. |
+| `MD_DSW="5e ef" compare.sh 5400 game` | The same with the DIP switches changed (5 lives, medium, 1 coin 2 credits): the model gets them with `-dsw`, and MAME through a cfg file, as if set in its menu. All 5,400 frames, the 64,974 sound chip writes and the 16 protection reads match. |
+| `test/run.sh mr-do-dips` (with `MRDO_ZIP`) | The settings page (keypad 3) on the console's model, with `mrdo.dip` as cart firmware 1.14 makes it: lives set to 5 in the attract mode, the file written, and the next game has 5 lives, with no restart. The same card again: 5 lives from the start. A card with no file: none made, and 3 lives. With no file, as under an older menu: 5 lives all the same, no file, and the page says so. |
 | `test/run.sh mr-do mr-do-usb`, `sim/test.sh mr-do mr-do-usb` | The kit's tests. With no ROMs on the card the plugin says so, keeps the sound quiet and keeps serving the console. MAME's ColecoVision shows the same picture as the model. |
 
 ## The picture

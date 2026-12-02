@@ -28,6 +28,8 @@ dumps) to this repository or its screenshots.
 cmake -B build -G Ninja -DPICO_SDK_PATH=$HOME/pico-sdk && ninja -C build   # build/NAME.CVP
 sim/run.sh src --headless --strict --ms 3000 --shot /tmp/shot.png          # then look at the PNG
 sim/run.sh src                       # play it in a window (for the user)
+# (the simulator needs the settings page's lib/dips, as CMakeLists.txt builds it:
+#  sim/run.sh src --src ../lib/dips/dips.c --src ../lib/dips/dipscard.c --define DIPS_NO_CREATE ...)
 sim/lua.sh src --run                 # a Lua plugin
 test/run.sh                          # models + MAME (NO_MAME=1 without MAME)
 python3 tools/wavlevel.py cart.wav plugin.wav   # how loud, next to a cartridge (docs/testing.md)

@@ -2,7 +2,8 @@
 # test/host/build.sh PLUGIN_DIR OUT_BINARY -- a plugin's own sources built
 # for the Mac against test/host/host.c (which see). Every .c in PLUGIN_DIR is
 # compiled as it is, its main() renamed, except files that talk to TinyUSB
-# (#include "tusb.h"): host.c answers for those. The USB features its
+# (#include "tusb.h"): host.c answers for those. So are the kit's lib/ files
+# its CMakeLists.txt adds (lib/dips). The USB features its
 # cvcart_features() turns on (in PLUGIN_DIR/CMakeLists.txt, or the one
 # above it for src/) are the CVUSB_* switches of everything built here:
 # test/host/plugin.cmake reads them (so needs CMake), for the simulator too.
@@ -20,8 +21,15 @@ features=$(cmake -DPLUGIN_DIR="$dir" -P "$kit/test/host/plugin.cmake")
 [ -z "$features" ] || features=" $features"
 flags="-std=c11 -O1 -g -fsanitize=address,undefined -Wall -Wextra -Wno-missing-field-initializers
   -I$kit/test/host/include -I$dir -I$kit/lib -I$sdk/sdk -I$sdk/midihello$features"
+# the kit's lib/ files the plugin's CMakeLists.txt builds in
+# (${PARROTCART_DIR}/lib/...c: lib/dips), as the device build has them, and
+# DIPS_NO_CREATE if it builds them so
+cm=$dir/CMakeLists.txt
+[ -f "$cm" ] || cm=$dir/../CMakeLists.txt
+libs=$(sed 's/#.*//' "$cm" | grep -o '${PARROTCART_DIR}/lib/[A-Za-z0-9_./-]*\.c' | sed 's|^${PARROTCART_DIR}/||' | sort -u)
+if sed 's/#.*//' "$cm" | grep -q 'DIPS_NO_CREATE'; then flags="$flags -DDIPS_NO_CREATE"; fi
 n=0
-for c in "$dir"/*.c; do
+for c in "$dir"/*.c $(for l in $libs; do echo "$kit/$l"; done); do
     grep -q '#include "tusb.h"' "$c" && continue
     n=$((n + 1))
     # shellcheck disable=SC2086

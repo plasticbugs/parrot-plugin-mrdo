@@ -19,7 +19,8 @@ set(CMAKE_CXX_COMPILER_LAUNCHER ${CMAKE_COMMAND} -E env SOURCE_DATE_EPOCH=${BUIL
 
 set(S ${CMAKE_CURRENT_LIST_DIR}/src)
 add_executable(mr_do ${S}/main.c ${S}/md.c ${S}/z80.c ${S}/mdcv.c ${S}/mdrun.c ${S}/mdsnd.c
-                     ${S}/mdroms.c ${S}/mdcard.c ${S}/swzip.c ${PARROTCART_SDK}/midihello/vdp.c)
+                     ${S}/mdroms.c ${S}/mdcard.c ${S}/swzip.c ${PARROTCART_SDK}/midihello/vdp.c
+                     ${PARROTCART_DIR}/lib/dips/dips.c ${PARROTCART_DIR}/lib/dips/dipscard.c)
 parrotcart_frames(mr_do)           # a whole picture every TV frame: the frame kernel
 
 # The board's state is many small statics: in a section each, every use
@@ -32,6 +33,10 @@ set_source_files_properties(${S}/mdcard.c ${S}/mdroms.c ${S}/swzip.c ${PARROTCAR
 # 1's as it was (2K: scratch X also holds its bus loop)
 target_compile_definitions(mr_do PRIVATE MD_NO_TRACE PICO_STACK_SIZE=0x1000 PICO_CORE1_STACK_SIZE=0x800
     PICO_PRINTF_SUPPORT_FLOAT=0 PICO_PRINTF_SUPPORT_EXPONENTIAL=0)
+# The settings page (lib/dips): mrdo.dip is made by the menu (firmware 1.14,
+# USES dips), and the plugin only writes into it. Making files (fsro's
+# fs_create, 7.7 KB) would leave too little RAM free.
+target_compile_definitions(mr_do PRIVATE DIPS_NO_CREATE)
 
 # The features (docs/features.md): USB pads through a powered hub (the
 # port a host), and the card, for the ROMs.
@@ -47,6 +52,6 @@ set_property(SOURCE ${usb_os} APPEND PROPERTY COMPILE_OPTIONS -Os)
 
 # The plugin (docs/plugin-rules.md): the ID is ours for good; the version
 # is the release's tag without its v. The cart shows CART-README.md.
-cvcart_plugin(mr_do ID parrotcart.mrdo NAME "Mr. Do!" VERSION 0.1.6 BY "Parrot Cart"
+cvcart_plugin(mr_do ID parrotcart.mrdo NAME "Mr. Do!" VERSION 0.1.7 BY "Parrot Cart"
               ICON src/icon.txt README CART-README.md FILE MRDO.CVP
-              NEEDS /ARCADE/mrdo.zip)
+              NEEDS /ARCADE/mrdo.zip USES dips)

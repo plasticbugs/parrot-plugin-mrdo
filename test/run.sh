@@ -158,6 +158,103 @@ if wanted mr-do-need; then
         run mr-do-need "$kit/src" 'note "MD [0-9]+/s'
   fi
 fi
+# With MRDO_ZIP: the settings page (keypad 3, lib/dips). The plugin only
+# writes into mrdo.dip, which firmware 1.14's menu makes (16 zeros) beside
+# the set (USES dips; DIPS_NO_CREATE). The game reads its switches as it
+# runs (DIPS_LIVE): a change takes with no restart. The lives are counted
+# in the picture's left margin: the spare Mr. Dos, 2 for 3 lives, 4 for 5.
+#   mr-do-dips        the menu's file: the page opened in the attract mode
+#                     shows MAME's defaults, lives set to 5, closed with 3:
+#                     the file has them, fsck is clean, and the next game
+#                     has 5 lives
+#   mr-do-dips-kept   the same card again, the page left shut: 5 lives
+#   mr-do-dips-none   a card with no mrdo.dip, the page never opened: no
+#                     file made, 3 lives
+#   mr-do-dips-menu   the menu's file, the page never opened: MAME's
+#                     defaults (3 lives), the file left as it was
+#   mr-do-dips-old    no file (an older menu): lives set to 5, closed with
+#                     fire: 5 lives in the next game, no file made, and the
+#                     page says the settings aren't kept
+lives_icons() {     # the spare lives in a snapshot's left margin
+    python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import png256
+w, h, rows = png256.read(sys.argv[2])
+n = 0
+for y0 in range(84, 180, 16):
+    for x0 in (10, 24):
+        n += sum(rows[y][x] != (0, 0, 0) for y in range(y0, y0 + 14) for x in range(x0, x0 + 14)) > 20
+print(n)' "$kit/tools" "$1"
+}
+dip_bytes() {       # mrdo.dip's bytes in /ARCADE on a card image (none: "none")
+    mnt=$out/mnt-dips; mkdir -p "$mnt"
+    hdiutil attach -quiet -readonly -nobrowse -mountpoint "$mnt" "$1"
+    if [ -e "$mnt/ARCADE/mrdo.dip" ]; then echo "$(wc -c < "$mnt/ARCADE/mrdo.dip" | tr -d ' ') $(od -An -tx1 "$mnt/ARCADE/mrdo.dip" | tr -d ' \n')"
+    else echo none; fi
+    detach "$mnt"
+}
+card_fsck() {       # macOS's fsck_msdos of a card image the plugin wrote to
+    dev=$(hdiutil attach -nomount -readonly "$1" | awk '$1 ~ /s[0-9]+$/ {d = $1} END {print d}')
+    if fsck_msdos -n "$dev" >"$1.fsck.log" 2>&1; then echo "  macOS: fsck clean"; else echo "  FAIL: fsck_msdos"; status=1; fi
+    detach "${dev%s*}"
+}
+want_lives() {      # want_lives RUN SNAP N
+    got=$(lives_icons "$out/$1/$2.png")
+    if [ "$got" = "$3" ]; then echo "  the game: $3 spare lives in the margin ($2.png)"
+    else echo "  FAIL: $got spare lives in $out/$1/$2.png, not $3"; status=1; fi
+}
+want_dip() {        # want_dip CARD WHAT BYTES
+    got=$(dip_bytes "$1")
+    case $got in "$3") echo "  macOS: mrdo.dip $2: $got" ;; *) echo "  FAIL: mrdo.dip is $got, not $3 ($2)"; status=1 ;; esac
+}
+if wanted mr-do-dips; then
+  if [ -z "${MRDO_ZIP:-}" ]; then echo "mr-do-dips: no MRDO_ZIP, left out"; else
+    zeros="16 $(printf '%032d' 0)"
+    five="16 4449505301025fff000000000000002a"     # DIPS, 1, 2 ports, DSW1 5f (5 lives), DSW2 ff, the check
+    for t in menu none; do
+        rm -rf "$out/tree-dips-$t"; mkdir -p "$out/tree-dips-$t/ARCADE" "$out/tree-dips-$t/PLUGINS/ARCADE"
+        cp "$MRDO_ZIP" "$out/tree-dips-$t/ARCADE/mrdo.zip"
+    done
+    head -c 16 /dev/zero > "$out/tree-dips-menu/ARCADE/mrdo.dip"
+    "$kit/tools/mkcard.sh" "$out/tree-dips-menu" "$out/card-dips.cdr" fat32 mbr >/dev/null
+    cp "$out/card-dips.cdr" "$out/card-dips-menu.cdr"
+    "$kit/tools/mkcard.sh" "$out/tree-dips-none" "$out/card-dips-none.cdr" fat32 mbr >/dev/null
+    cp "$out/card-dips-none.cdr" "$out/card-dips-old.cdr"
+    # (host.c takes a script on one line)
+    page="3000:key=3 3100:key= 3500:snap=page 3600:joy=down 3700:joy= 3800:joy=down 3900:joy= 4000:joy=down"
+    page="$page 4100:joy= 4200:joy=right 4300:joy= 4400:joy=right 4500:joy= 4800:snap=changed"
+    game="7000:key=* 7150:key= 8000:key=1 8150:key= 11000:snap=lives"
+    PC_CARD=$out/card-dips.cdr PC_NEED0=/ARCADE/mrdo.zip PC_END=12000 \
+        PC_SCRIPT="$page 5000:key=3 5100:key= 5500:snap=back $game" \
+        run mr-do-dips "$kit/src" 'note "MD [0-9]+/s 0L'
+    want_dip "$out/card-dips.cdr" "has 5 lives" "$five"
+    card_fsck "$out/card-dips.cdr"
+    want_lives mr-do-dips lives 4
+    PC_CARD=$out/card-dips.cdr PC_NEED0=/ARCADE/mrdo.zip PC_END=9000 \
+        PC_SCRIPT="4000:key=* 4150:key= 5000:key=1 5150:key= 8000:snap=lives" \
+        run mr-do-dips-kept "$kit/src" 'note "MD [0-9]+/s'
+    want_lives mr-do-dips-kept lives 4
+    want_dip "$out/card-dips.cdr" "still has 5 lives" "$five"
+    PC_CARD=$out/card-dips-none.cdr PC_NEED0=/ARCADE/mrdo.zip PC_END=9000 \
+        PC_SCRIPT="4000:key=* 4150:key= 5000:key=1 5150:key= 8000:snap=lives" \
+        run mr-do-dips-none "$kit/src" 'note "MD [0-9]+/s'
+    want_lives mr-do-dips-none lives 2
+    want_dip "$out/card-dips-none.cdr" "not made" none
+    PC_CARD=$out/card-dips-menu.cdr PC_NEED0=/ARCADE/mrdo.zip PC_END=9000 \
+        PC_SCRIPT="4000:key=* 4150:key= 5000:key=1 5150:key= 8000:snap=lives" \
+        run mr-do-dips-menu "$kit/src" 'note "MD [0-9]+/s'
+    want_lives mr-do-dips-menu lives 2
+    want_dip "$out/card-dips-menu.cdr" "the menu's, as it was" "$zeros"
+    PC_CARD=$out/card-dips-old.cdr PC_NEED0=/ARCADE/mrdo.zip PC_END=12000 \
+        PC_SCRIPT="$page 5000:joy=fire 5100:joy= 5500:snap=back $game" \
+        run mr-do-dips-old "$kit/src" 'note "Mr\. Do!: settings not saved"'
+    want_lives mr-do-dips-old lives 4
+    want_dip "$out/card-dips-old.cdr" "not made" none
+    # the page as it opened: the menu's 16 zeros read as MAME's defaults,
+    # the same page as with no file
+    if python3 -I "$kit/tools/png256.py" same "$out/mr-do-dips/page.png" "$out/mr-do-dips-old/page.png" >/dev/null 2>&1
+    then echo "  mr-do-dips: the menu's file opens the page at MAME's defaults, as no file does"
+    else echo "  FAIL: mr-do-dips/page.png isn't mr-do-dips-old/page.png"; status=1; fi
+  fi
+fi
 # ---- the examples ----
 # (left out with examples/: tools/new-plugin.py --examples keeps them)
 

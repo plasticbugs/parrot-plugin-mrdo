@@ -1,3 +1,7 @@
+0.1.7-dips (a test build, not a release):
+
+- Keypad 3, or a USB pad's Home button, opens the game's settings: difficulty, Special, Extra, lives and the price of a game, as the arcade's DIP switches. The game doesn't start again: it takes a change as it runs, and new lives from the next game on. They're kept in `mrdo.dip` next to the set, which cart firmware 1.14 and later makes. With older firmware a change lasts until you switch the cart off.
+
 Changes since 0.1.3:
 
 - Your MAME set can go anywhere on the card now. With cart firmware 1.11 or later, the cart looks for `/ARCADE/mrdo.zip`, and if it isn't there it asks you to pick the set once and remembers where it is. With older firmware it looks only in `/ARCADE`, `/MRDO` and `/MRDO.ZIP`.

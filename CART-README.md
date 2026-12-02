@@ -8,6 +8,8 @@ This plugin plays Universal's 1982 Mr. Do! arcade game on the ColecoVision. It n
 2. Put MAME's `mrdo.zip` anywhere on the card, as it is, or the files from it loose. The cart looks for `/ARCADE/mrdo.zip` first. If it isn't there, the cart asks you to pick it the first time and remembers where it is. For loose files, pick any one of them. Cart firmware older than 1.11 looks only in `/ARCADE`, `/MRDO` and `/MRDO.ZIP`.
 3. Start Mr. Do! from the Plugins page in the menu.
 
+The settings are kept in `mrdo.dip` next to the set. Cart firmware 1.14 and later makes that file. With older firmware a change lasts until you switch the cart off.
+
 The files can have any names, because the plugin knows each ROM by its size and contents. If a ROM is missing, the screen names it. If a file has a ROM's name but different contents, from another version of the game or a bad copy, the screen names that too.
 
 ## Controls
@@ -18,6 +20,7 @@ On the ColecoVision controller:
 - Either fire button throws the power ball.
 - Keypad * or # adds a coin.
 - Keypad 1 starts a one-player game, and keypad 2 a two-player game.
+- Keypad 3 (or a USB pad's Home button): the game's settings, its DIP switches. The stick picks one and changes it, fire or 3 goes back, and 0 puts back the factory's settings. The game doesn't start again: it takes a change as it runs, and new lives from the next game on.
 - Press RESET on the console to go back to the menu, or hold both fire buttons and \* for 2 seconds (Select and Start on a USB pad).
 
 On a USB pad, through a powered hub:

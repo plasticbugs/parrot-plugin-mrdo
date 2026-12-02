@@ -1,13 +1,15 @@
 // md_host.c -- the Mr. Do! board model on the Mac, for the tests against MAME.
 //
 //   md_host SETDIR [-frames N] [-script FILE] [-dump FILE] [-trace FILE]
-//           [-pix FILE -pixevery N] [-psg FILE] [-prot FILE]
+//           [-pix FILE -pixevery N] [-psg FILE] [-prot FILE] [-dsw A B]
 //
 // SETDIR holds the set's files (setup.sh makes one under $TMPDIR). -dump
 // writes the records mddump.lua writes in MAME; -trace the Z80's trace in
 // the format trace.sh asks MAME's debugger for; -pix the board's pictures
 // as MAME draws them; -psg every write to the two SN76489s, with its time;
-// -prot each read of the protection.
+// -prot each read of the protection. -dsw: the DIP switches, DSW1 and DSW2
+// in hex as MAME's ports read them (MAME's defaults: df ff); compare.sh
+// gives MAME the same through a cfg file.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -61,6 +63,10 @@ int main(int argc, char **argv) {
 		else if (!strcmp(argv[i], "-pixevery")) pixevery = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "-psg")) psg = fopen(argv[++i], "w");
 		else if (!strcmp(argv[i], "-prot")) prot = fopen(argv[++i], "w");
+		else if (!strcmp(argv[i], "-dsw") && i + 2 < argc) {
+			md_in.dsw1 = (uint8_t)strtoul(argv[++i], NULL, 16);
+			md_in.dsw2 = (uint8_t)strtoul(argv[++i], NULL, 16);
+		}
 		else { fprintf(stderr, "md_host: what is %s?\n", argv[i]); return 2; }
 	}
 	load(dir, "a4-01.bin", maincpu, 0x2000);
