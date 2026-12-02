@@ -12,7 +12,7 @@ rules the cart depends on, and how to check your work in the simulator.
 ## This plugin
 
 Mr. Do!: `build/MRDO.CVP`, ID `parrotcart.mrdo`, CMake target `mr_do`,
-home folder `/MRDO`. It runs Universal's 1982 Mr. Do! arcade board (a Z80 and two SN76496s), ported from MAME 0.288,
+its set at `/ARCADE/mrdo.zip` by default (NEEDS). It runs Universal's 1982 Mr. Do! arcade board (a Z80 and two SN76496s), ported from MAME 0.288,
 from the player's own copy of MAME's `mrdo` set. The code is in `src/`,
 and `test/mrdo/` checks it against MAME (its README says how; the
 tests need the set in `MD_ROMS`). License: BSD 3-Clause (LICENSE,

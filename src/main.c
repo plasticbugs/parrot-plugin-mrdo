@@ -18,8 +18,10 @@
 // ready when the console wants it makes the console run the last one again
 // and puts the game a list behind; the note counts those.
 //
-// The ROMs (MAME's "mrdo" set) are read from the card's /MRDO folder, loose
-// or zipped, or from /MRDO.ZIP, each known by its size and CRC-32.
+// The ROMs (MAME's "mrdo" set) are read from the file the menu found for
+// the plugin's need (NEEDS /ARCADE/mrdo.zip, firmware 1.11) and the rest of
+// its folder, or under an older menu from /ARCADE, the card's /MRDO folder
+// or /MRDO.ZIP, loose or zipped, each known by its size and CRC-32.
 //
 // Controls (mdpad.h): the joystick or a USB pad's d-pad or left stick, as
 // the arcade's 4-way stick in MAME; either fire button or a pad's face
@@ -148,8 +150,9 @@ static void upper(char *s) {
 }
 
 // The ROMs not all found: which are missing, and which were there under
-// their own names but aren't MAME's (another version, a bad dump)
-static void __attribute__((noreturn)) roms_missing(uint32_t found) {
+// their own names but aren't MAME's (another version, a bad dump). menu:
+// the set was the one the menu found, which then asks for another
+static void __attribute__((noreturn)) roms_missing(uint32_t found, bool menu) {
     uint32_t wrong = mdcard_wrong();
     int missing = 0;
     const char *first = "";
@@ -168,8 +171,10 @@ static void __attribute__((noreturn)) roms_missing(uint32_t found) {
     if (!l4[0]) snprintf(note, sizeof note, GAME ": %d of %d ROMs missing", missing, MD_ROM_FILES);
     upper(l3);
     upper(l4);
-    const char *lines[] = {"PUT MAME'S MRDO SET IN " MDCARD_HOME, "(OR " MDCARD_ZIP ")", l3, l4[0] ? l4 : NULL};
-    fail(lines, note);
+    const char *put[] = {"PUT MAME'S MRDO.ZIP", "IN /ARCADE ON THE CARD", l3, l4[0] ? l4 : NULL};
+    const char *again[] = {"THAT ISN'T MR. DO!'S SET", "PICK IT AGAIN NEXT TIME", l3, l4[0] ? l4 : NULL};
+    if (menu) cvsd_need_bad(0);
+    fail(menu ? again : put, note);
 }
 
 // ---- the game ------------------------------------------------------------------------
@@ -230,7 +235,7 @@ int main(void) {
     mdcv_init(&enc);
     mdsnd_init(&run.snd);
     scratch = mdcv_scratch(&scratch_n);
-    const char *looking[] = {"IN " MDCARD_HOME " ON THE CARD", NULL};
+    const char *looking[] = {"ON THE CARD", NULL};
     message("LOOKING FOR THE ROMS", looking);
     serve_for(OPEN_US);
 
@@ -243,9 +248,12 @@ int main(void) {
     if (fs_mount(fs, cvsd_read) != FS_OK) fail1("NO FAT OR EXFAT ON THE CARD", GAME ": the card didn't mount");
     cvd_stage(2);
     watchdog_start();
-    uint32_t found = mdcard_load_roms(fs, scratch + fs_room, (uint32_t)(scratch_n - fs_room), card_tick);
+    fs_file_t need;
+    const char *need_path = cvsd_need(0, &need);    // where the menu found the set (NULL: an older menu)
+    uint32_t found = mdcard_load_need(fs, need_path, &need, CVPLUGIN_NEED0, scratch + fs_room,
+                                      (uint32_t)(scratch_n - fs_room), card_tick);
     cvd_stage(3);
-    if (found != MDROMS_ALL) roms_missing(found);
+    if (found != MDROMS_ALL) roms_missing(found, need_path != NULL);
     mdroms_roms(&roms);
     md_init(&roms);
     md_in.p1 = md_in.p2 = 0xff;
