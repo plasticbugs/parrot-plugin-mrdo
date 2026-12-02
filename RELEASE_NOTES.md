@@ -1,6 +1,7 @@
 0.1.7-dips (a test build, not a release):
 
 - Keypad 3, or a USB pad's Home button, opens the game's settings: difficulty, Special, Extra, lives and the price of a game, as the arcade's DIP switches. The game doesn't start again: it takes a change as it runs, and new lives from the next game on. They're kept in `mrdo.dip` next to the set, which cart firmware 1.14 and later makes. With older firmware a change lasts until you switch the cart off.
+- lib/dips from the kit's 8e28ceb.
 
 Changes since 0.1.3:
 
